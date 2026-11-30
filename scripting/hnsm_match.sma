@@ -302,10 +302,6 @@ public plugin_init()
 	register_clcmd("say_team /pause", "CmdPause")
 	RegisterHookChain(RG_RoundEnd, "RG_RoundEnd_Pre", false);
 	RegisterHookChain(RG_CSGameRules_FlPlayerFallDamage, "RG_FallDamage", true);
-	register_clcmd("say /training", "Train_Menu")
-	register_clcmd("say_team /training", "Train_Menu")
-	register_clcmd("say /train", "Train_Menu")
-	register_clcmd("say_team /train", "Train_Menu")
 	register_clcmd("say /sp", "Match_fun_Spawon")
 
 	register_clcmd("say /rr", "Restart_Game")
@@ -968,120 +964,6 @@ public GoCheckpoint(id)
 	return PLUGIN_HANDLED
 }
 
-public Train_Menu(id)
-{
-	if (!is_user_connected(id))
-		return PLUGIN_HANDLED;
-	if (Match_stats)
-	{
-		ColorChat(id, BLUE, "%s 比赛中不能打开训练菜单.", prefix);
-		return PLUGIN_HANDLED;
-	}
-
-	new menu = menu_create("训练菜单", "Train_MenuHandler");
-	new ghost[48];
-	formatex(ghost, charsmax(ghost), "穿墙: \w[%s\w]", IsNoclip(id) ? "\y开" : "\r关");
-
-	menu_additem(menu, "存点", "1");
-	menu_additem(menu, "读点", "2");
-	menu_additem(menu, ghost, "3");
-	menu_additem(menu, "复活", "4");
-	menu_additem(menu, "闪光弹", "5");
-	menu_additem(menu, "烟雾弹", "6");
-	menu_display(id, menu, 0);
-	return PLUGIN_HANDLED;
-}
-
-public Train_MenuHandler(id, menu, item)
-{
-	menu_destroy(menu);
-	if (item == MENU_EXIT || !is_user_connected(id) || Match_stats)
-		return PLUGIN_HANDLED;
-
-	switch (item)
-	{
-		case 0: Train_Save(id);
-		case 1: Train_Load(id);
-		case 2: Train_Ghost(id);
-		case 3: Train_Respawn(id);
-		case 4: Train_Nade(id, 1);
-		case 5: Train_Nade(id, 0);
-	}
-	Train_Menu(id);
-	return PLUGIN_HANDLED;
-}
-
-Train_Save(id)
-{
-	if (!is_user_alive(id))
-	{
-		ColorChat(id, BLUE, "%s 活着才能存点.", prefix);
-		return;
-	}
-	pev(id, pev_origin, gCheckpointPos[id]);
-	gCheckpointPos[id][2] += 5;
-	gCheckpoint[id] = true;
-	ColorChat(id, BLUE, "%s 已存点.", prefix);
-}
-
-Train_Load(id)
-{
-	if (!is_user_alive(id))
-	{
-		ColorChat(id, BLUE, "%s 活着才能读点.", prefix);
-		return;
-	}
-	if (!gCheckpoint[id])
-	{
-		ColorChat(id, BLUE, "%s 还没有存点.", prefix);
-		return;
-	}
-	move_to_check(id);
-	set_pev(id, pev_flags, pev(id, pev_flags) | FL_DUCKING);
-	engfunc(EngFunc_SetSize, id, {-16, -16, -18}, {16, 16, 18});
-	ColorChat(id, BLUE, "%s 已读点.", prefix);
-}
-
-bool:IsNoclip(id)
-{
-	return pev(id, pev_movetype) == MOVETYPE_NOCLIP;
-}
-
-SetNoclip(id, bool:on)
-{
-	set_pev(id, pev_movetype, on ? MOVETYPE_NOCLIP : MOVETYPE_WALK);
-	set_user_noclip(id, on);
-}
-
-Train_Ghost(id)
-{
-	if (!is_user_alive(id))
-		return;
-	new bool:on = !IsNoclip(id);
-	SetNoclip(id, on);
-	if (!on)
-		set_pev(id, pev_flags, pev(id, pev_flags) | FL_DUCKING);
-	ColorChat(id, GREEN, "^4[Mix]^1 穿墙: %s", on ? "开" : "关");
-}
-
-Train_Respawn(id)
-{
-	spawn(id);
-}
-
-Train_Nade(id, flash)
-{
-	if (!is_user_alive(id))
-		return;
-	if (flash)
-	{
-		fm_give_item(id, "weapon_flashbang");
-		cs_set_user_bpammo(id, CSW_FLASHBANG, 1);
-	}
-	else
-		fm_give_item(id, "weapon_smokegrenade");
-}
-
 stock move_to_check(id)
 {
 	new vVelocity[3]
@@ -1135,14 +1017,13 @@ public fwdPlayerSpawn(id)
 
 public noclip(id)
 {
-	if (!is_user_alive(id) || Match_stats)
-		return PLUGIN_HANDLED;
-
-	new bool:on = !IsNoclip(id);
-	SetNoclip(id, on);
-	if (!on)
-		set_pev(id, pev_flags, pev(id, pev_flags) | FL_DUCKING);
-	ColorChat(id, GREEN, "^4[Mix]^1 穿墙: %s", on ? "开" : "关");
+	if (callfunc_begin("hnsm_train_toggle_noclip", "hnsm_training.amxx") == 1)
+	{
+		callfunc_push_int(id);
+		callfunc_end();
+	}
+	else
+		ColorChat(id, BLUE, "%s 训练插件未加载.", prefix);
 	return PLUGIN_HANDLED;
 }
 
@@ -1161,8 +1042,12 @@ public hook_on(id)
 	if(!is_user_alive(id))
 		return PLUGIN_HANDLED;
 
-	if (IsNoclip(id))
-		SetNoclip(id, false);
+	if (callfunc_begin("hnsm_train_hook_press", "hnsm_training.amxx") == 1)
+	{
+		callfunc_push_int(id);
+		if (callfunc_end() == 1)
+			return PLUGIN_HANDLED;
+	}
 
 	if(Match_fun)
 		antihook(id);
@@ -1187,6 +1072,11 @@ public antihook(id)
 
 public hook_off(id)
 {
+	if (callfunc_begin("hnsm_train_hook_release", "hnsm_training.amxx") == 1)
+	{
+		callfunc_push_int(id);
+		callfunc_end();
+	}
 	remove_hook(id);
 	return PLUGIN_HANDLED;
 }
