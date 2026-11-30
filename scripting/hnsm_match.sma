@@ -138,6 +138,7 @@ new bool:g_bPhaseLive;
 new bool:g_bPaused;
 new Float:g_flPauseStart;
 new g_iAlltalkBefore;
+new bool:g_bRestarting;
 new bool:g_bMixClosed;
 new g_iMatchRound;
 new g_iRoundElapsed;
@@ -564,8 +565,23 @@ public Native_SetScore()
 
 public Native_RestartRound()
 {
-	server_cmd("sv_restart 1");
+	SafeRestart();
 	return 1;
+}
+
+SafeRestart()
+{
+	if (g_bRestarting)
+		return;
+	g_bRestarting = true;
+	server_cmd("sv_restart 1");
+	remove_task(229);
+	set_task(3.0, "ClearRestartFlag", 229);
+}
+
+public ClearRestartFlag()
+{
+	g_bRestarting = false;
 }
 
 public Native_SetTeamName()
@@ -1177,14 +1193,18 @@ public hook_task(id)
 		return;
 	}
 
-	message_begin(MSG_BROADCAST, SVC_TEMPENTITY);
+	new Float:hookPos[3];
+	hookPos[0] = float(hookorigin[id][0]);
+	hookPos[1] = float(hookorigin[id][1]);
+	hookPos[2] = float(hookorigin[id][2]);
+	message_begin(MSG_PVS_R, SVC_TEMPENTITY, hookPos);
 	{
 		write_byte(TE_KILLBEAM);
 		write_short(id);
 	}
 	message_end();
 
-	message_begin(MSG_BROADCAST, SVC_TEMPENTITY);
+	message_begin(MSG_PVS_R, SVC_TEMPENTITY, hookPos);
 	{
 		write_byte(TE_BEAMENTPOINT);
 		write_short(id);
@@ -1394,7 +1414,7 @@ public func_live()
 	gCountCTScore = 0;
 	gCountTScore = 0;
 	server_cmd("mp_autoteambalance 0"); //队伍平衡
-	server_cmd( "sv_restart 1" );
+	SafeRestart();
 	server_cmd( "sv_alltalk 0" );
 	server_cmd( "mp_freezetime 0" );
 	server_cmd( "mp_timelimit 999" );
@@ -1475,7 +1495,7 @@ public Match_MenuHandler(id, menu, item)
 			if(Match_fun)
 			{
 				ColorChat(0, BLUE, "%s ^3热身模式已开启, 存点读点 无敌 光波等功能已启用.", prefix)
-				server_cmd("sv_restart 1");
+				SafeRestart();
 				server_cmd("sv_alltalk 1");
 				server_cmd("hns_timer 1");
 				server_cmd("hns_footsteps 0");
@@ -1483,7 +1503,7 @@ public Match_MenuHandler(id, menu, item)
 			else
 			{
 				ColorChat(0, BLUE, "%s ^3热身模式已关闭.", prefix)
-				server_cmd("sv_restart 1");
+				SafeRestart();
 				server_cmd("sv_alltalk 1");
 				set_cvar_num("hns_timer",g_Timer);
 				server_cmd("hns_footsteps 1");
@@ -1495,7 +1515,7 @@ public Match_MenuHandler(id, menu, item)
 			Match_stats_bp = !Match_stats_bp;
 			if(Match_stats_bp)
 			{
-				server_cmd("sv_restart 1");
+				SafeRestart();
 				server_cmd("sv_alltalk 1");
 				server_cmd("mp_autoteambalance 0"); //队伍平衡
 				new players[32], inum
@@ -1720,7 +1740,7 @@ public Restart_Game(id)
 		new name[32];
 		get_user_name(id, name, charsmax(name));
 		ColorChat(0, BLUE,"^3%s ^1刷新了一回合!", name)
-		server_cmd("sv_restart 1");
+		SafeRestart();
 	}
 	else
 	{
@@ -1783,7 +1803,7 @@ public eventStartRound()
 
 public eventEndRound()
 {
-	if(gRound == 0)
+	if(gRound == 0 || g_bRestarting)
 		return PLUGIN_CONTINUE;
 
 	new WinMsg[192], HudR, HudG, HudB, Float:HudX, Float:HudY;
@@ -1813,7 +1833,7 @@ public eventEndRound()
 					get_pcvar_string(Match_Team2_Name, team2_name, charsmax(team2_name));
 					CloseMix();
 					server_cmd("sv_alltalk 1");
-					server_cmd("sv_restart 1");
+					SafeRestart();
 					set_task(2.0, "hud_finish_t");
 					set_dhudmessage(0, 128, 0, -1.0, 0.40, 1, 0.0, 10.0, 0.15, 1.5);
 					show_dhudmessage(0, "比赛结束! ^n^n恭喜胜利队伍: %s", team2_name);
@@ -1859,7 +1879,7 @@ public eventEndRound()
 				{
 					CloseMix();
 					server_cmd("sv_alltalk 1");
-					server_cmd("sv_restart 1");
+					SafeRestart();
 					set_task(2.0, "hud_finish_ct");
 					ColorChat(0, BLUE,"%s ^1当前比分: ^3%s %d^1:^3%d %s ^1恭喜 ^3%s ^1获得本轮比赛胜利.比赛已结束!", prefix, team1_name, gCountCTScore, gCountTScore, team2_name, team1_name);
 					return PLUGIN_HANDLED;
@@ -1868,7 +1888,7 @@ public eventEndRound()
 				{
 					CloseMix();
 					server_cmd("sv_alltalk 1");
-					server_cmd("sv_restart 1");
+					SafeRestart();
 					set_task(2.0, "hud_finish_t");
 					ColorChat(0, BLUE,"%s ^1当前比分: ^3%s %d^1:^3%d %s ^1恭喜 ^3%s ^1获得本轮比赛胜利.比赛已结束!", prefix, team1_name, gCountCTScore, gCountTScore, team2_name, team2_name);
 					return PLUGIN_HANDLED;
@@ -2182,29 +2202,7 @@ public fwdTouch(ptr, ptd)
 	pev(ptr, pev_classname, classname, 31);
 
 	if(equali(classname,"weaponbox"))
-	{
-		new ents = engfunc(EngFunc_NumberOfEntities);
-
-		for(new inum=0; inum <= ents; inum++)
-		{
-			if(!pev_valid(inum))
-				continue;
-
-			new class[32];
-			pev(inum, pev_classname, class,31)
-
-			if(containi(class, "weapon_") == -1)
-				continue;
-
-			new owner = pev(inum, pev_owner);
-
-			if(ptr == owner)
-				engfunc(EngFunc_RemoveEntity,inum);
-		}
-
 		engfunc(EngFunc_RemoveEntity, ptr);
-
-	}
 
 	else if(containi(classname,"weapon_") != -1)
 		engfunc(EngFunc_RemoveEntity, ptr);
@@ -2640,7 +2638,7 @@ CancelMix(id, bool:silent = false)
 	FireState(old, HS_IDLE);
 	server_cmd("sv_alltalk 1");
 	server_cmd("mp_freezetime 0");
-	server_cmd("sv_restart 1");
+	SafeRestart();
 
 	if (!silent)
 	{
