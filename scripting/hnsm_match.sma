@@ -443,6 +443,18 @@ ApplyPauseMove(bool:pause)
 	}
 }
 
+ClearPauseHold()
+{
+	for (new i = 1; i <= gMaxPlayers; i++)
+	{
+		if (!is_user_connected(i))
+			continue;
+		set_user_godmode(i, 0);
+		if (is_user_alive(i))
+			set_pev(i, pev_flags, pev(i, pev_flags) & ~FL_FROZEN);
+	}
+}
+
 public RG_RoundEnd_Pre(const WinStatus:status, const ScenarioEventEndRound:event, const Float:tmDelay)
 {
 	#pragma unused status, event, tmDelay
@@ -2618,7 +2630,7 @@ CancelMix(id, bool:silent = false)
 	Match_stats = false;
 	Match_stats_bp = false;
 	g_bPaused = false;
-	FreezeMatchPlayers(false);
+	ClearPauseHold();
 	g_bPhaseLive = false;
 	gCountCTScore = 0;
 	gCountTScore = 0;
@@ -2657,7 +2669,7 @@ CloseMix()
 	Match_stats = false;
 	Match_stats_bp = false;
 	g_bPaused = false;
-	FreezeMatchPlayers(false);
+	ClearPauseHold();
 	g_bPhaseLive = false;
 	new ret;
 	if (g_fwdMatchEnd)
