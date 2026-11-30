@@ -137,6 +137,7 @@ new g_iSideMap[3];
 new bool:g_bPhaseLive;
 new bool:g_bPaused;
 new Float:g_flPauseStart;
+new g_iAlltalkBefore;
 new bool:g_bMixClosed;
 new g_iMatchRound;
 new g_iRoundElapsed;
@@ -397,8 +398,8 @@ SetMatchPause(bool:pause)
 			return 0;
 		g_bPaused = true;
 		g_flPauseStart = get_gametime();
-		FreezeMatchPlayers(true);
-		ColorChat(0, BLUE, "%s ^3比赛已暂停.", prefix);
+		ApplyPauseMove(true);
+		ColorChat(0, BLUE, "%s ^3比赛已暂停. 可以走动.", prefix);
 		return 1;
 	}
 	if (!g_bPaused)
@@ -409,24 +410,36 @@ SetMatchPause(bool:pause)
 	set_member_game(m_fRoundStartTime, Float:get_member_game(m_fRoundStartTime) + paused);
 	set_member_game(m_fRoundStartTimeReal, Float:get_member_game(m_fRoundStartTimeReal) + paused);
 	g_bPaused = false;
-	FreezeMatchPlayers(false);
+	ApplyPauseMove(false);
 	ColorChat(0, BLUE, "%s ^3比赛继续.", prefix);
 	return 1;
 }
 
-FreezeMatchPlayers(bool:freeze)
+ApplyPauseMove(bool:pause)
 {
+	if (pause)
+	{
+		g_iAlltalkBefore = get_cvar_num("sv_alltalk");
+		server_cmd("sv_alltalk 1");
+	}
+	else
+		server_cmd("sv_alltalk %d", g_iAlltalkBefore);
+
 	for (new i = 1; i <= gMaxPlayers; i++)
 	{
 		if (!is_user_alive(i))
 			continue;
-		if (freeze)
+		set_pev(i, pev_flags, pev(i, pev_flags) & ~FL_FROZEN);
+		set_user_godmode(i, pause ? 1 : 0);
+		if (pause)
 		{
-			set_pev(i, pev_flags, pev(i, pev_flags) | FL_FROZEN);
 			set_pev(i, pev_velocity, Float:{0.0, 0.0, 0.0});
+			rg_remove_all_items(i);
+			rg_give_item(i, "weapon_knife");
+			rg_reset_maxspeed(i);
 		}
-		else if (gTimer <= 0 || get_user_team(i) != 2)
-			set_pev(i, pev_flags, pev(i, pev_flags) & ~FL_FROZEN);
+		else if (gTimer > 0 && get_user_team(i) == 2)
+			set_pev(i, pev_flags, pev(i, pev_flags) | FL_FROZEN);
 	}
 }
 
@@ -2459,7 +2472,6 @@ FakeFrame(entid)
 {
 	if (g_bPaused)
 	{
-		FreezeMatchPlayers(true);
 		set_pev(entid, pev_nextthink, get_gametime() + 1.0);
 		return PLUGIN_HANDLED;
 	}
