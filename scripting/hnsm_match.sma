@@ -129,7 +129,7 @@ new bool:gRestartAttempt[33];
 new bool:gAllowSlash;
 new bool:Match_stats = false;
 new bool:Match_stats_bp = false;
-new bool:Match_fun = false;
+new bool:Match_fun = true;
 new bool:Match_record = false;
 
 new g_iRoster[33];
@@ -659,6 +659,13 @@ public plugin_cfg()
 	gSwitch = get_pcvar_num(gCvarSwitch);
 	gSlash = get_pcvar_num(gCvarSlash);
 	g_Timer = get_pcvar_num(gCvarTimer);
+	if(Match_fun)
+	{
+		server_cmd("sv_alltalk 1");
+		server_cmd("hns_timer 1");
+		server_cmd("hns_footsteps 0");
+		server_exec();
+	}
 
 	set_task(1.0, "tskCheckPlayersAFK",_,_,_,"b");
 }
@@ -1294,6 +1301,7 @@ public StartMatch(id)
 
 	Match_stats = true;
 	Match_fun = false;
+	set_cvar_num("hns_timer", g_Timer);
 	Match_stats_bp = false;
 	g_bMixClosed = false;
 	g_bPhaseLive = false;
