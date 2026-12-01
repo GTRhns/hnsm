@@ -131,6 +131,18 @@ new bool:Match_stats = false;
 new bool:Match_stats_bp = false;
 new bool:Match_fun = true;
 new bool:Match_record = false;
+new g_iSeriesMax;
+new g_iSeriesDone;
+new g_iSeriesPick;
+new g_szSeriesMap[32];
+new g_iCool;
+new bool:g_bSeriesCarry;
+new bool:g_bNextT = true;
+new g_pSeriesMax;
+new g_pSeriesDone;
+new g_pSeriesPick;
+new g_pSeriesGo;
+new g_pSeriesMap;
 
 new g_iRoster[33];
 new g_iSideMap[3];
@@ -313,6 +325,11 @@ public plugin_init()
 	set_task(1.0, "SetLights");
 	g_msgBarTime = get_user_msgid( "BarTime" );
 	g_WinCount = get_cvar_num("hns_win_count");
+	g_pSeriesMax = register_cvar("hnsm_series_max", "0");
+	g_pSeriesDone = register_cvar("hnsm_series_done", "0");
+	g_pSeriesPick = register_cvar("hnsm_series_pick", "0");
+	g_pSeriesGo = register_cvar("hnsm_series_go", "0");
+	g_pSeriesMap = register_cvar("hnsm_series_map", "");
 }
 
 
@@ -331,6 +348,7 @@ public plugin_cfg()
 	gSwitch = get_pcvar_num(gCvarSwitch);
 	gSlash = get_pcvar_num(gCvarSlash);
 	g_Timer = get_pcvar_num(gCvarTimer);
+	SeriesBoot();
 	if(Match_fun)
 	{
 		server_cmd("sv_alltalk 1");
@@ -745,13 +763,22 @@ public StartMatch(id)
 			set_task(0.5, "MsgBar",i);
 	}
 
-	if(get_user_godmode(id))
-	{
+	new bool:keep = g_bSeriesCarry || g_iCool > 0;
+	remove_task(230);
+	g_iCool = 0;
+	g_bSeriesCarry = false;
+	if (!keep && g_iSeriesMax >= 2)
+		g_iSeriesDone = 0;
+	SeriesSave();
+
+	if (id > 0 && is_user_connected(id) && get_user_godmode(id))
 		set_user_godmode(id, 0);
-	}
 
 	new name[32];
-	get_user_name(id, name, charsmax(name));
+	if (id > 0 && is_user_connected(id))
+		get_user_name(id, name, charsmax(name));
+	else
+		copy(name, charsmax(name), "系统");
 	ColorChat(0, BLUE, "%s ^3%s ^4启动了比赛, 全队语音已关闭, 进度条结束后正式开始!", prefix, name);
 	return PLUGIN_HANDLED;
 }
@@ -1300,7 +1327,10 @@ PutOnSmallerSide(id)
 	else if (iCT < iT)
 		pick = CS_TEAM_CT;
 	else
-		pick = random_num(0, 1) ? CS_TEAM_T : CS_TEAM_CT;
+	{
+		pick = g_bNextT ? CS_TEAM_T : CS_TEAM_CT;
+		g_bNextT = !g_bNextT;
+	}
 
 	if (team == CS_TEAM_SPECTATOR)
 		spawn(id);
@@ -1594,6 +1624,7 @@ CancelMix(id, bool:silent = false)
 	gCountTScore = 0;
 	server_cmd("hns_timer 1");
 	server_cmd("hns_footsteps 0");
+	SeriesClearRun();
 	new ret;
 	if (g_fwdMatchEnd)
 		ExecuteForward(g_fwdMatchEnd, ret, HT_NONE, false);
@@ -1638,6 +1669,7 @@ CloseMix()
 	if (g_fwdMatchEnd)
 		ExecuteForward(g_fwdMatchEnd, ret, winner, false);
 	FireState(old, HS_IDLE);
+	SeriesAfterMatch();
 }
 
 AssignRosters()
@@ -1707,3 +1739,4 @@ BanFind(const auth[])
 #include <hnsm/match_hook.otc>
 #include <hnsm/match_menu.otc>
 #include <hnsm/match_live.otc>
+#include <hnsm/match_series.otc>

@@ -242,6 +242,8 @@ public Match_Cvars_Menu(id)
 
 	formatex(msgTimer, charsmax(msgTimer), "冻结时间: \y%d \d(全局)", g_Timer);
 	formatex(msgWinCount, charsmax(msgWinCount), "胜利回合: \y%d", g_WinCount);
+	new msgSeries[64];
+	formatex(msgSeries, charsmax(msgSeries), "多场比赛: %s", g_iSeriesMax >= 2 ? "\r叠加" : "\y娱乐");
 
 	menu_additem(menu, msghpct, "1");
 	menu_additem(menu, msgapct, "2");
@@ -250,6 +252,7 @@ public Match_Cvars_Menu(id)
 	menu_additem(menu, msgrec, "5");
 	menu_additem(menu, msgTimer, "6");
 	menu_additem(menu, msgWinCount, "7");
+	menu_additem(menu, msgSeries, "8");
 
 	menu_display(id, menu , 0);
 	return PLUGIN_HANDLED;
@@ -381,6 +384,8 @@ public Match_CvarsHandler(id, menu, item)
 			}
 			Match_Cvars_Menu(id);
 		}
+		case 7:
+			SeriesMenu(id);
 	}
 	return PLUGIN_HANDLED;
 }

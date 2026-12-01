@@ -1,0 +1,71 @@
+stock SqlQuote(dest[], len, const src[])
+{
+	new tmp[128];
+	tmp[0] = 0;
+	if (g_hTuple != Empty_Handle)
+		SQL_QuoteString(g_hTuple, tmp, charsmax(tmp), src);
+	formatex(dest, len, "'%s'", tmp);
+}
+
+public hnsm_sql_connection(Handle:tuple)
+{
+	if (tuple == Empty_Handle)
+		return;
+	if (g_bOwn && g_hTuple != Empty_Handle && g_hTuple != tuple)
+		SQL_FreeHandle(g_hTuple);
+	g_hTuple = tuple;
+	g_bOwn = false;
+	g_bReady = true;
+	SqlSchema();
+}
+
+public taskSqlTry()
+{
+	if (!g_bReady)
+		SqlConnect();
+}
+
+SqlConnect()
+{
+	if (g_bReady)
+		return;
+	new host[64], user[32], pass[32], db[32];
+	get_pcvar_string(g_pHost, host, charsmax(host));
+	get_pcvar_string(g_pUser, user, charsmax(user));
+	get_pcvar_string(g_pPass, pass, charsmax(pass));
+	get_pcvar_string(g_pDb, db, charsmax(db));
+	if (!host[0])
+		copy(host, charsmax(host), "127.0.0.1");
+	if (!user[0])
+		copy(user, charsmax(user), "root");
+	if (!db[0])
+		copy(db, charsmax(db), "hns");
+	g_hTuple = SQL_MakeDbTuple(host, user, pass, db);
+	if (g_hTuple == Empty_Handle)
+	{
+		log_amx("[HNSM SQL] connect failed");
+		return;
+	}
+	SQL_SetCharset(g_hTuple, "utf8");
+	g_bOwn = true;
+	g_bReady = true;
+	SqlSchema();
+}
+
+SqlSchema()
+{
+	new q[384] = "CREATE TABLE IF NOT EXISTS `hnsm_df` (`auth` varchar(36) NOT NULL, `name` varchar(32) NOT NULL DEFAULT '', `df` int NOT NULL DEFAULT 1000, `wins` int NOT NULL DEFAULT 0, `loss` int NOT NULL DEFAULT 0, `updated` int NOT NULL DEFAULT 0, PRIMARY KEY (`auth`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
+	new data[1];
+	data[0] = 1;
+	SQL_ThreadQuery(g_hTuple, "SqlOnQuery", q, data, 1);
+	new q2[768] = "CREATE TABLE IF NOT EXISTS `hnsm_matches` (`id` int NOT NULL AUTO_INCREMENT, `map` varchar(32) NOT NULL DEFAULT '', `pool` varchar(16) NOT NULL DEFAULT '', `size` int NOT NULL DEFAULT 0, `winner` varchar(8) NOT NULL DEFAULT '', `score` varchar(16) NOT NULL DEFAULT '', `port` int NOT NULL DEFAULT 0, `played` int NOT NULL DEFAULT 0, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
+	data[0] = 2;
+	SQL_ThreadQuery(g_hTuple, "SqlOnQuery", q2, data, 1);
+}
+
+public SqlOnQuery(failstate, Handle:query, const error[], errnum, data[], size, Float:queuetime)
+{
+	#pragma unused query, queuetime, size
+	if (failstate != TQUERY_SUCCESS)
+		log_amx("[HNSM SQL] %d %s", errnum, error);
+}

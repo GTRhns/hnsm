@@ -1,0 +1,248 @@
+#define DF_BASE 1000
+#define DF_WIN 4
+#define DF_LOSS 1
+#define TASK_DF 240
+
+new g_iDf[33];
+new g_iWins[33];
+new g_iLoss[33];
+new g_iSerial[33];
+new g_szAuth[33][36];
+new bool:g_bMenu;
+
+DfReset(id)
+{
+	g_iDf[id] = DF_BASE;
+	g_iWins[id] = 0;
+	g_iLoss[id] = 0;
+	g_szAuth[id][0] = 0;
+}
+
+public client_putinserver(id)
+{
+	if (is_user_bot(id) || is_user_hltv(id))
+		return;
+	g_iSerial[id]++;
+	DfReset(id);
+	set_task(1.5, "taskDfLoad", id);
+}
+
+public client_disconnected(id)
+{
+	remove_task(id);
+	g_iSerial[id]++;
+	DfReset(id);
+}
+
+public taskDfLoad(id)
+{
+	if (!is_user_connected(id))
+		return;
+	get_user_authid(id, g_szAuth[id], charsmax(g_szAuth[]));
+	if (!g_szAuth[id][0] || containi(g_szAuth[id], "PENDING") != -1)
+	{
+		set_task(2.0, "taskDfLoad", id);
+		return;
+	}
+	if (!hnsm_sql_ready())
+	{
+		set_task(2.0, "taskDfLoad", id);
+		return;
+	}
+	new query[192], data[2];
+	formatex(query, charsmax(query), "SELECT `df`,`wins`,`loss` FROM `hnsm_df` WHERE `auth`='%s' LIMIT 1", g_szAuth[id]);
+	data[0] = id;
+	data[1] = g_iSerial[id];
+	hnsm_sql_query(query, "DfOnLoad", data, 2);
+}
+
+public DfOnLoad(failstate, Handle:query, const error[], errnum, data[], size, Float:queuetime)
+{
+	#pragma unused queuetime, size
+	if (failstate != TQUERY_SUCCESS)
+	{
+		log_amx("[HNSM DF] load %d %s", errnum, error);
+		return;
+	}
+	new id = data[0];
+	if (id < 1 || id > MaxClients || !is_user_connected(id) || data[1] != g_iSerial[id])
+		return;
+	if (!SQL_NumResults(query))
+		return;
+	g_iDf[id] = SQL_ReadResult(query, 0);
+	g_iWins[id] = SQL_ReadResult(query, 1);
+	g_iLoss[id] = SQL_ReadResult(query, 2);
+	if (g_iDf[id] < 0)
+		g_iDf[id] = 0;
+}
+
+public hns_match_finished(winner)
+{
+	#pragma unused winner
+	if (hnsm_get_state() == HS_IDLE)
+		return;
+}
+
+public hnsm_match_end(winner, bool:surrender)
+{
+	#pragma unused surrender
+	new ct, t;
+	for (new id = 1; id <= MaxClients; id++)
+	{
+		if (!is_user_connected(id) || is_user_bot(id) || is_user_hltv(id))
+			continue;
+		new side = hnsm_team_side(hnsm_get_team(id));
+		if (side == HSIDE_CT)
+			ct++;
+		else if (side == HSIDE_T)
+			t++;
+	}
+	if (ct < 4 || t < 4)
+	{
+		ColorChat(0, BLUE, "^4[HNS]^1 不到 4v4, 不记 DF 和胜率");
+		return;
+	}
+	new winSide = hnsm_team_side(winner);
+	for (new id = 1; id <= MaxClients; id++)
+	{
+		if (!is_user_connected(id) || is_user_bot(id) || is_user_hltv(id))
+			continue;
+		new side = hnsm_team_side(hnsm_get_team(id));
+		if (side != HSIDE_CT && side != HSIDE_T)
+			continue;
+		DfApply(id, side == winSide);
+	}
+	DfMatch(winSide);
+}
+
+RosterSideCount(side)
+{
+	if (hnsm_team_side(HT_A) == side)
+		return HT_A;
+	if (hnsm_team_side(HT_B) == side)
+		return HT_B;
+	return HT_NONE;
+}
+
+DfApply(id, bool:win)
+{
+	if (win)
+	{
+		g_iWins[id]++;
+		g_iDf[id] += DF_WIN;
+	}
+	else
+	{
+		g_iLoss[id]++;
+		g_iDf[id] += DF_LOSS;
+	}
+	if (g_iDf[id] < 0)
+		g_iDf[id] = 0;
+	DfSave(id, false);
+	new rate[8];
+	DfRate(id, rate, charsmax(rate));
+	ColorChat(id, BLUE, "^4[HNS]^1 DF %d  胜率 %s  %s", g_iDf[id], rate, win ? "胜" : "负");
+}
+
+DfRate(id, dest[], len)
+{
+	new games = g_iWins[id] + g_iLoss[id];
+	if (games < 1)
+	{
+		copy(dest, len, "--");
+		return;
+	}
+	formatex(dest, len, "%d%%", (g_iWins[id] * 100) / games);
+}
+
+DfSave(id, bool:matchrow)
+{
+	#pragma unused matchrow
+	if (!hnsm_sql_ready() || !g_szAuth[id][0])
+		return;
+	new name[32], query[384];
+	get_user_name(id, name, charsmax(name));
+	replace_all(name, charsmax(name), "'", "");
+	formatex(query, charsmax(query), "INSERT INTO `hnsm_df` (`auth`,`name`,`df`,`wins`,`loss`,`updated`) VALUES ('%s','%s',%d,%d,%d,%d) ON DUPLICATE KEY UPDATE `name`='%s',`df`=%d,`wins`=%d,`loss`=%d,`updated`=%d", g_szAuth[id], name, g_iDf[id], g_iWins[id], g_iLoss[id], get_systime(), name, g_iDf[id], g_iWins[id], g_iLoss[id], get_systime());
+	new data[1];
+	data[0] = id;
+	hnsm_sql_query(query, "DfOnSave", data, 1);
+}
+
+DfMatch(winSide)
+{
+	if (!hnsm_sql_ready())
+		return;
+	new map[32], who[8], mq[256];
+	get_mapname(map, charsmax(map));
+	copy(who, charsmax(who), winSide == HSIDE_CT ? "CT" : "T");
+	formatex(mq, charsmax(mq), "INSERT INTO `hnsm_matches` (`map`,`pool`,`size`,`winner`,`score`,`port`,`played`) VALUES ('%s','mix',4,'%s','',%d,%d)", map, who, get_cvar_num("hostport"), get_systime());
+	new data[1];
+	data[0] = 0;
+	hnsm_sql_query(mq, "DfOnSave", data, 1);
+}
+
+public DfOnSave(failstate, Handle:query, const error[], errnum, data[], size, Float:queuetime)
+{
+	#pragma unused query, queuetime, data, size
+	if (failstate != TQUERY_SUCCESS)
+		log_amx("[HNSM DF] save %d %s", errnum, error);
+}
+
+SqlNeed()
+{
+}
+
+DfMenu(id)
+{
+	if (!g_bMenu)
+	{
+		register_menucmd(register_menuid("HnsmDf"), 1023, "DfCmd");
+		g_bMenu = true;
+	}
+	new rate[8], sz[512], iLen, host[64], db[32];
+	DfRate(id, rate, charsmax(rate));
+	get_cvar_string("hnsm_sql_host", host, charsmax(host));
+	get_cvar_string("hnsm_sql_db", db, charsmax(db));
+	iLen = formatex(sz, charsmax(sz), "\\yDF 与胜率^n^n");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\wDF: \\y%d^n", g_iDf[id]);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\w胜: \\y%d \\w负: \\y%d^n", g_iWins[id], g_iLoss[id]);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\w胜率: \\y%s^n^n", rate);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\w数据库: %s^n", hnsm_sql_ready() ? "\\y已连接" : "\\r未连接");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\d%s / %s^n^n", host, db);
+	if (get_user_flags(id) & ADMIN_CFG)
+	{
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r1. \\wDF 加 10^n");
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r2. \\wDF 减 10^n");
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r3. \\w重连数据库^n");
+	}
+	else
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\d管理项未开放^n");
+	formatex(sz[iLen], charsmax(sz) - iLen, "^n\\r0. \\w返回");
+	show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_0, sz, -1, "HnsmDf");
+}
+
+public DfCmd(id, key)
+{
+	if (!is_user_connected(id) || key == 9)
+		return PLUGIN_HANDLED;
+	if (!(get_user_flags(id) & ADMIN_CFG))
+	{
+		DfMenu(id);
+		return PLUGIN_HANDLED;
+	}
+	if (key == 0)
+		g_iDf[id] += 10;
+	else if (key == 1)
+	{
+		g_iDf[id] -= 10;
+		if (g_iDf[id] < 0)
+			g_iDf[id] = 0;
+	}
+	else if (key == 2)
+		server_cmd("hnsm_sql_reload");
+	if (key == 0 || key == 1)
+		DfSave(id, false);
+	DfMenu(id);
+	return PLUGIN_HANDLED;
+}

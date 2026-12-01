@@ -1,0 +1,306 @@
+#define TASK_SERIES 230
+#define SERIES_MAPS 64
+
+new g_szSerList[SERIES_MAPS][32];
+new g_iSerCount;
+new g_iSerPage;
+new bool:g_bSerReg;
+
+SeriesBoot()
+{
+	g_iSeriesMax = get_pcvar_num(g_pSeriesMax);
+	if (g_iSeriesMax < 2)
+		g_iSeriesMax = 0;
+	if (g_iSeriesMax > 11)
+		g_iSeriesMax = 11;
+	g_iSeriesDone = get_pcvar_num(g_pSeriesDone);
+	g_iSeriesPick = get_pcvar_num(g_pSeriesPick) ? 1 : 0;
+	get_pcvar_string(g_pSeriesMap, g_szSeriesMap, charsmax(g_szSeriesMap));
+	if (get_pcvar_num(g_pSeriesGo) && g_iSeriesMax >= 2 && g_iSeriesDone < g_iSeriesMax)
+	{
+		set_pcvar_num(g_pSeriesGo, 0);
+		g_bSeriesCarry = true;
+		set_task(2.0, "SeriesStart", 231);
+	}
+}
+
+public SeriesStart()
+{
+	if (!Match_stats)
+		StartMatch(0);
+}
+
+SeriesSave()
+{
+	set_pcvar_num(g_pSeriesMax, g_iSeriesMax);
+	set_pcvar_num(g_pSeriesDone, g_iSeriesDone);
+	set_pcvar_num(g_pSeriesPick, g_iSeriesPick);
+	set_pcvar_string(g_pSeriesMap, g_szSeriesMap);
+}
+
+SeriesClearRun()
+{
+	remove_task(TASK_SERIES);
+	g_iCool = 0;
+	g_iSeriesDone = 0;
+	g_bSeriesCarry = false;
+	set_pcvar_num(g_pSeriesDone, 0);
+	set_pcvar_num(g_pSeriesGo, 0);
+}
+
+SeriesAfterMatch()
+{
+	if (g_iSeriesMax < 2)
+		return;
+	g_iSeriesDone++;
+	SeriesSave();
+	if (g_iSeriesDone >= g_iSeriesMax)
+	{
+		SeriesClearRun();
+		ColorChat(0, BLUE, "%s 多场比赛已打完.", prefix);
+		return;
+	}
+	g_iCool = 60;
+	set_task(1.0, "SeriesTick", TASK_SERIES, _, _, "b");
+	ColorChat(0, BLUE, "%s 冷静期 60 秒, 即将进行第 %d/%d 场.", prefix, g_iSeriesDone + 1, g_iSeriesMax);
+}
+
+public SeriesTick()
+{
+	if (Match_stats || g_iSeriesMax < 2)
+	{
+		remove_task(TASK_SERIES);
+		g_iCool = 0;
+		return;
+	}
+	if (g_iCool > 0)
+		g_iCool--;
+	if (g_iCool > 0)
+	{
+		set_dhudmessage(255, 220, 0, -1.0, 0.78, 0, 0.0, 1.1, 0.0, 0.0);
+		show_dhudmessage(0, "冷静期 %d^n即将进行下一场比赛^n第 %d/%d 场", g_iCool, g_iSeriesDone + 1, g_iSeriesMax);
+		return;
+	}
+	remove_task(TASK_SERIES);
+	SeriesNext();
+}
+
+SeriesNext()
+{
+	new cur[32], map[32];
+	get_mapname(cur, charsmax(cur));
+	map[0] = 0;
+	if (g_iSeriesPick && g_szSeriesMap[0])
+		copy(map, charsmax(map), g_szSeriesMap);
+	else
+		SeriesRandom(map, charsmax(map), cur);
+	SeriesSave();
+	if (!map[0] || equali(map, cur))
+	{
+		g_bSeriesCarry = true;
+		StartMatch(0);
+		return;
+	}
+	set_pcvar_num(g_pSeriesGo, 1);
+	ColorChat(0, BLUE, "%s 下一场换到 ^3%s", prefix, map);
+	server_cmd("changelevel %s", map);
+}
+
+SeriesRandom(dest[], len, const cur[])
+{
+	SeriesLoadMaps();
+	dest[0] = 0;
+	if (g_iSerCount < 1)
+		return;
+	new pick = random_num(0, g_iSerCount - 1);
+	if (g_iSerCount > 1 && equali(g_szSerList[pick], cur))
+		pick = (pick + 1) % g_iSerCount;
+	copy(dest, len, g_szSerList[pick]);
+}
+
+SeriesLoadMaps()
+{
+	g_iSerCount = 0;
+	new path[128], line[96];
+	get_localinfo("amxx_configsdir", path, charsmax(path));
+	format(path, charsmax(path), "%s/hnsm/maps.ini", path);
+	new f = fopen(path, "rt");
+	if (!f)
+		return;
+	while (!feof(f) && g_iSerCount < SERIES_MAPS)
+	{
+		fgets(f, line, charsmax(line));
+		trim(line);
+		if (!line[0] || line[0] == ';' || line[0] == '/' || line[0] == '#' || line[0] == '[')
+			continue;
+		parse(line, g_szSerList[g_iSerCount], charsmax(g_szSerList[]));
+		if (g_szSerList[g_iSerCount][0])
+			g_iSerCount++;
+	}
+	fclose(f);
+}
+
+SeriesReg()
+{
+	if (g_bSerReg)
+		return;
+	register_menucmd(register_menuid("HnsSeries"), 1023, "SeriesCmd");
+	register_menucmd(register_menuid("HnsSeriesMap"), 1023, "SeriesMapCmd");
+	g_bSerReg = true;
+}
+
+SeriesMenu(id)
+{
+	SeriesReg();
+	new sz[512], iLen, count[16], mode[24], mapmode[24], picked[32], prog[48];
+	if (g_iSeriesMax >= 2)
+	{
+		copy(mode, charsmax(mode), "\\r[叠加]");
+		formatex(count, charsmax(count), "\\y%d", g_iSeriesMax);
+	}
+	else
+	{
+		copy(mode, charsmax(mode), "\\y[娱乐]");
+		copy(count, charsmax(count), "\\d-");
+	}
+	if (g_iSeriesPick)
+		copy(mapmode, charsmax(mapmode), "\\r[指定]");
+	else
+		copy(mapmode, charsmax(mapmode), "\\y[随机]");
+	if (g_szSeriesMap[0])
+		copy(picked, charsmax(picked), g_szSeriesMap);
+	else
+		copy(picked, charsmax(picked), "未选择");
+	if (g_iCool > 0)
+		formatex(prog, charsmax(prog), "冷静期 %d  第 %d/%d 场", g_iCool, g_iSeriesDone + 1, g_iSeriesMax);
+	else if (g_iSeriesDone > 0 && g_iSeriesMax >= 2)
+		formatex(prog, charsmax(prog), "第 %d/%d 场", g_iSeriesDone, g_iSeriesMax);
+	else
+		copy(prog, charsmax(prog), "未开始");
+
+	iLen = formatex(sz, charsmax(sz), "\\y多场比赛^n^n");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r1. \\w模式: %s^n", mode);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r2. \\w场数: %s^n^n", count);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r3. \\w下一场地图: %s^n", mapmode);
+	if (g_iSeriesPick)
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r4. \\w指定地图: \\y%s^n^n", picked);
+	else
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\d4. 指定地图: 未选择^n^n");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\w冷静期固定 60 秒^n");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\w当前进度: \\y%s^n", prog);
+	formatex(sz[iLen], charsmax(sz) - iLen, "^n\\r0. \\w返回");
+	show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_4|MENU_KEY_0, sz, -1, "HnsSeries");
+}
+
+public SeriesCmd(id, key)
+{
+	if (!is_user_connected(id) || key == 9)
+		return PLUGIN_HANDLED;
+	if (Match_stats || g_iCool > 0)
+	{
+		ColorChat(id, BLUE, "%s 比赛或冷静期里不能改.", prefix);
+		SeriesMenu(id);
+		return PLUGIN_HANDLED;
+	}
+	if (key == 0)
+	{
+		if (g_iSeriesMax >= 2)
+			g_iSeriesMax = 0;
+		else
+			g_iSeriesMax = 2;
+		SeriesSave();
+	}
+	else if (key == 1)
+	{
+		if (g_iSeriesMax < 2)
+			ColorChat(id, BLUE, "%s 娱乐局不用设场数.", prefix);
+		else
+		{
+			g_iSeriesMax++;
+			if (g_iSeriesMax > 11)
+				g_iSeriesMax = 2;
+			SeriesSave();
+		}
+	}
+	else if (key == 2)
+	{
+		g_iSeriesPick = g_iSeriesPick ? 0 : 1;
+		SeriesSave();
+	}
+	else if (key == 3)
+	{
+		if (!g_iSeriesPick)
+			ColorChat(id, BLUE, "%s 先把下一场地图改成指定.", prefix);
+		else
+		{
+			SeriesLoadMaps();
+			g_iSerPage = 0;
+			SeriesMapMenu(id);
+			return PLUGIN_HANDLED;
+		}
+	}
+	SeriesMenu(id);
+	return PLUGIN_HANDLED;
+}
+
+SeriesMapMenu(id)
+{
+	new pages = (g_iSerCount + 6) / 7;
+	if (pages < 1)
+		pages = 1;
+	if (g_iSerPage >= pages)
+		g_iSerPage = pages - 1;
+	new sz[512], iLen, keys = MENU_KEY_0;
+	iLen = formatex(sz, charsmax(sz), "\\y指定地图 \\d[%d/%d]^n^n", g_iSerPage + 1, pages);
+	new start = g_iSerPage * 7;
+	for (new n = 0; n < 7 && start + n < g_iSerCount; n++)
+	{
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\r%d. \\w%s^n", n + 1, g_szSerList[start + n]);
+		keys |= (1 << n);
+	}
+	if (!g_iSerCount)
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\\dmaps.ini 里还没有地图^n");
+	if (pages > 1)
+	{
+		iLen += formatex(sz[iLen], charsmax(sz) - iLen, "^n\\r8. \\w上一页^n\\r9. \\w下一页^n");
+		keys |= MENU_KEY_8|MENU_KEY_9;
+	}
+	formatex(sz[iLen], charsmax(sz) - iLen, "^n\\r0. \\w返回");
+	show_menu(id, keys, sz, -1, "HnsSeriesMap");
+}
+
+public SeriesMapCmd(id, key)
+{
+	if (!is_user_connected(id))
+		return PLUGIN_HANDLED;
+	if (key == 9)
+	{
+		SeriesMenu(id);
+		return PLUGIN_HANDLED;
+	}
+	new pages = (g_iSerCount + 6) / 7;
+	if (pages < 1)
+		pages = 1;
+	if (key == 7 && pages > 1)
+	{
+		if (g_iSerPage > 0)
+			g_iSerPage--;
+		SeriesMapMenu(id);
+		return PLUGIN_HANDLED;
+	}
+	if (key == 8 && pages > 1)
+	{
+		if (g_iSerPage < pages - 1)
+			g_iSerPage++;
+		SeriesMapMenu(id);
+		return PLUGIN_HANDLED;
+	}
+	new idx = g_iSerPage * 7 + key;
+	if (idx < 0 || idx >= g_iSerCount)
+		return PLUGIN_HANDLED;
+	copy(g_szSeriesMap, charsmax(g_szSeriesMap), g_szSerList[idx]);
+	SeriesSave();
+	ColorChat(id, BLUE, "%s 指定地图: %s", prefix, g_szSeriesMap);
+	SeriesMenu(id);
+	return PLUGIN_HANDLED;
+}
