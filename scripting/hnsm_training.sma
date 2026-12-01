@@ -80,12 +80,16 @@ bool:TrainingAllowed(id, bool:notify = true)
 public bool:Native_IsNoclip()
 {
 	new id = get_param(1);
+	if (id < 1 || id > MaxClients || !is_user_connected(id))
+		return false;
 	return bool:(pev(id, pev_movetype) == MOVETYPE_NOCLIP);
 }
 
 public Native_SetNoclip()
 {
 	new id = get_param(1);
+	if (id < 1 || id > MaxClients || !is_user_connected(id))
+		return 0;
 	SetTrainingNoclip(id, bool:get_param(2));
 	return 1;
 }
@@ -195,7 +199,7 @@ public bool:Native_HookPress()
 	return bool:HookPress(get_param(1));
 }
 
-public hnsm_train_hook_press(id)
+public pub_train_hook_press(id)
 {
 	return HookPress(id);
 }
@@ -218,7 +222,7 @@ public Native_HookRelease()
 	return HookRelease(get_param(1));
 }
 
-public hnsm_train_hook_release(id)
+public pub_train_hook_release(id)
 {
 	return HookRelease(id);
 }

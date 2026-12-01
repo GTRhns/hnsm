@@ -1,0 +1,277 @@
+public Match_Menu(id)
+{
+	if (!(get_user_flags(id) & ADMIN_LEVEL_A))
+	{
+		ColorChat(id, BLUE,"%s 你没有权限执行此菜单.", prefix);
+		return PLUGIN_HANDLED;
+	}
+	new title[128];
+	formatex(title, charsmax(title),"HNS Match \rv%s by %s", VERSION, AUTHOR);
+	new menu = menu_create(title, "Match_MenuHandler");
+	new msgbp[32], msgfun[32];
+
+	formatex(msgfun, charsmax(msgfun),"热身模式: \w[%s\w]", Match_fun ? "\yON":"\rOFF");
+	formatex(msgbp, charsmax(msgbp),"BP   模式: \w[%s\w]^n", Match_stats_bp ? "\yON":"\rOFF");
+
+	menu_additem(menu, "开始比赛", "1");
+	menu_additem(menu, "停止比赛", "2");
+	menu_additem(menu, g_bPaused ? "继续比赛^n" : "暂停比赛^n", "3");
+	menu_additem(menu, "比赛设定", "4");
+	menu_additem(menu, "更换地图^n", "4");
+	menu_additem(menu, msgfun, "5");
+	menu_additem(menu, msgbp, "6");
+	menu_additem(menu, "AmxModMenu", "7");
+
+	menu_display(id, menu, 0);
+	return PLUGIN_HANDLED;
+}
+
+public Match_MenuHandler(id, menu, item)
+{
+	switch(item)
+	{
+		case 0:
+		{
+			if(!Match_stats)
+			{
+				StartMatch(id);
+			}
+		}
+		case 1:
+		{
+			CancelMix(id);
+			Match_Menu(id);
+		}
+		case 2:
+		{
+			if (!Match_stats || !g_bPhaseLive)
+				ColorChat(id, BLUE, "%s 比赛还没正式开始.", prefix);
+			else
+				SetMatchPause(!g_bPaused);
+			Match_Menu(id);
+		}
+		case 3:
+		{
+			Match_Cvars_Menu(id);
+		}
+		case 4:
+		{
+			client_cmd(id, "amx_mapmenu");
+		}
+		case 5:
+		{
+			Match_fun = !Match_fun;
+			if(Match_fun)
+			{
+				ColorChat(0, BLUE, "%s ^3热身模式已开启, 存点读点 无敌 光波等功能已启用.", prefix)
+				SafeRestart();
+				server_cmd("sv_alltalk 1");
+				server_cmd("hns_timer 1");
+				server_cmd("hns_footsteps 0");
+			}
+			else
+			{
+				ColorChat(0, BLUE, "%s ^3热身模式已关闭.", prefix)
+				SafeRestart();
+				server_cmd("sv_alltalk 1");
+				set_cvar_num("hns_timer",g_Timer);
+				server_cmd("hns_footsteps 1");
+			}
+			Match_Menu(id);
+		}
+		case 6:
+		{
+			Match_stats_bp = !Match_stats_bp;
+			if(Match_stats_bp)
+			{
+				SafeRestart();
+				server_cmd("sv_alltalk 1");
+				server_cmd("mp_autoteambalance 0"); //队伍平衡
+				new players[32], inum
+				get_players(players, inum, "ch")
+
+				for (new i = 0; i < inum; i++)
+				{
+					cs_set_user_team(players[i],CS_TEAM_SPECTATOR);
+					set_pev(players[i], pev_solid, SOLID_NOT);
+					set_pev(players[i], pev_movetype, MOVETYPE_FLY);
+					set_pev(players[i], pev_effects, EF_NODRAW);
+					set_pev(players[i], pev_deadflag, DEAD_DEAD);
+					client_cmd(players[i], ";specmode 4");
+				}
+
+				ColorChat(0, BLUE, "%s ^3BP模式已开启, 双方阵营可以互相砍到对方,该模式下输入^4/ct /tt /spec^3可切换阵营!", prefix);
+			}
+			else
+			{
+				server_cmd("mp_autoteambalance 1"); //队伍平衡
+				server_cmd("sv_alltalk 1");
+				ColorChat(0, BLUE, "%s ^3BP模式已关闭!", prefix);
+			}
+			Match_Menu(id);
+		}
+		case 7:
+		{
+			client_cmd(id, "amxmodmenu");
+		}
+	}
+	return PLUGIN_HANDLED;
+}
+
+public Match_Cvars_Menu(id)
+{
+	new menu = menu_create("比赛设定", "Match_CvarsHandler");
+	new msghpct[64], msgapct[64],msghpt[64], msgapt[64], msgrec[64], msgTimer[32], msgWinCount[32];
+
+	formatex(msghpct, charsmax(msghpct), "CT HP: \y%d", Match_HP_CT);
+	formatex(msgapct, charsmax(msgapct), "CT AP: \y%d^n", Match_armor_CT);
+
+	formatex(msghpt, charsmax(msghpt), "T HP: \y%d", Match_HP_T);
+	formatex(msgapt, charsmax(msgapt), "T AP: \y%d^n", Match_armor_T);
+
+	formatex(msgrec, charsmax(msgrec), "比赛录制Demo: \w[%s\w]^n", Match_record ? "\yON":"\rOFF")
+
+	formatex(msgTimer, charsmax(msgTimer), "冻结时间: \y%d \d(全局)", g_Timer);
+	formatex(msgWinCount, charsmax(msgWinCount), "胜利回合: \y%d", g_WinCount);
+
+	menu_additem(menu, msghpct, "1");
+	menu_additem(menu, msgapct, "2");
+	menu_additem(menu, msghpt, "3");
+	menu_additem(menu, msgapt, "4");
+	menu_additem(menu, msgrec, "5");
+	menu_additem(menu, msgTimer, "6");
+	menu_additem(menu, msgWinCount, "7");
+
+	menu_display(id, menu , 0);
+	return PLUGIN_HANDLED;
+}
+
+public Match_CvarsHandler(id, menu, item)
+{
+	switch(item)
+	{
+		case 0:
+		{
+			if(!Match_stats)
+			{
+				Match_HP_CT += 10;
+
+				if(Match_HP_CT > 200)
+				{
+					Match_HP_CT = 100;
+				}
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id)
+		}
+
+		case 1:
+		{
+			if(!Match_stats)
+			{
+				Match_armor_CT += 10;
+
+				if(Match_armor_CT > 200)
+				{
+					Match_HP_CT = 100;
+				}
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id);
+		}
+		case 2:
+		{
+			if(!Match_stats)
+			{
+				Match_HP_T += 10;
+
+				if(Match_HP_T > 200)
+				{
+					Match_HP_T = 100;
+				}
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id);
+		}
+
+		case 3:
+		{
+			if(!Match_stats)
+			{
+				Match_armor_T += 10;
+
+				if(Match_armor_T >200)
+				{
+					Match_armor_T = 100;
+				}
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id);
+		}
+
+		case 4:
+		{
+			if(!Match_stats)
+			{
+				Match_record = !Match_record;
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id);
+		}
+
+		case 5:
+		{
+			if(g_Timer == 1)
+			{
+				g_Timer += 4;
+			}
+			else
+			{
+				g_Timer += 5;
+			}
+
+			if(g_Timer > 30)
+			{
+				g_Timer = 1;
+			}
+			set_cvar_num("hns_timer",g_Timer);
+			Match_Cvars_Menu(id);
+		}
+
+		case 6:
+		{
+			if(!Match_stats)
+			{
+				if(g_WinCount < 21)
+				{
+					g_WinCount++;
+				}
+				else
+				{
+					g_WinCount = get_cvar_num("hns_win_count")
+				}
+			}
+			else
+			{
+				ColorChat(id, BLUE,"比赛已经开始了,你改个蛋蛋设置!");
+			}
+			Match_Cvars_Menu(id);
+		}
+	}
+	return PLUGIN_HANDLED;
+}
