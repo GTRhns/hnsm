@@ -1,4 +1,4 @@
-#define DF_BASE 1000
+#define DF_BASE 20
 #define DF_WIN 4
 #define DF_LOSS 1
 #define TASK_DF 240

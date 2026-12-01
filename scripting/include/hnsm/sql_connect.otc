@@ -54,10 +54,13 @@ SqlConnect()
 
 SqlSchema()
 {
-	new q[384] = "CREATE TABLE IF NOT EXISTS `hnsm_df` (`auth` varchar(36) NOT NULL, `name` varchar(32) NOT NULL DEFAULT '', `df` int NOT NULL DEFAULT 1000, `wins` int NOT NULL DEFAULT 0, `loss` int NOT NULL DEFAULT 0, `updated` int NOT NULL DEFAULT 0, PRIMARY KEY (`auth`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
+	new q[384] = "CREATE TABLE IF NOT EXISTS `hnsm_df` (`auth` varchar(36) NOT NULL, `name` varchar(32) NOT NULL DEFAULT '', `df` int NOT NULL DEFAULT 20, `wins` int NOT NULL DEFAULT 0, `loss` int NOT NULL DEFAULT 0, `updated` int NOT NULL DEFAULT 0, PRIMARY KEY (`auth`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
 	new data[1];
 	data[0] = 1;
 	SQL_ThreadQuery(g_hTuple, "SqlOnQuery", q, data, 1);
+	new qFix[96] = "ALTER TABLE `hnsm_df` MODIFY `df` int NOT NULL DEFAULT 20";
+	data[0] = 3;
+	SQL_ThreadQuery(g_hTuple, "SqlOnQuery", qFix, data, 1);
 	new q2[768] = "CREATE TABLE IF NOT EXISTS `hnsm_matches` (`id` int NOT NULL AUTO_INCREMENT, `map` varchar(32) NOT NULL DEFAULT '', `pool` varchar(16) NOT NULL DEFAULT '', `size` int NOT NULL DEFAULT 0, `winner` varchar(8) NOT NULL DEFAULT '', `score` varchar(16) NOT NULL DEFAULT '', `port` int NOT NULL DEFAULT 0, `played` int NOT NULL DEFAULT 0, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
 	data[0] = 2;
 	SQL_ThreadQuery(g_hTuple, "SqlOnQuery", q2, data, 1);
