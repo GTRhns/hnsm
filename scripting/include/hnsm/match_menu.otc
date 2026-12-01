@@ -1,28 +1,137 @@
 public Match_Menu(id)
 {
+	static bool:g_bAdReg;
+	if (!g_bAdReg)
+	{
+		register_menucmd(register_menuid("HnsMatchAd"), 1023, "Match_AdCmd");
+		g_bAdReg = true;
+	}
 	if (!(get_user_flags(id) & ADMIN_LEVEL_A))
 	{
 		ColorChat(id, BLUE,"%s 你没有权限执行此菜单.", prefix);
 		return PLUGIN_HANDLED;
 	}
-	new title[128];
-	formatex(title, charsmax(title),"HNS Match \rv%s by %s", VERSION, AUTHOR);
-	new menu = menu_create(title, "Match_MenuHandler");
-	new msgbp[32], msgfun[32];
+	new szMenu[512], iLen, pause[48], warm[48], bp[48];
+	formatex(pause, charsmax(pause), "暂停比赛: %s[%s]", g_bPaused ? "\r" : "\y", g_bPaused ? "ON" : "OFF");
+	formatex(warm, charsmax(warm), "热身模式: %s[%s]", Match_fun ? "\r" : "\y", Match_fun ? "ON" : "OFF");
+	formatex(bp, charsmax(bp), "BP模式: %s[%s]", Match_stats_bp ? "\r" : "\y", Match_stats_bp ? "ON" : "OFF");
+	iLen = formatex(szMenu, charsmax(szMenu), "\yHNS Match \r%s^n^n", VERSION);
+	if (Match_stats)
+		iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r1. \r结束比赛^n^n");
+	else
+		iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r1. \y开始比赛^n^n");
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r2. \w%s^n^n", pause);
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r3. \w%s^n", warm);
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r4. \w%s^n^n", bp);
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r5. \w比赛设定^n");
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r6. \w更换地图^n");
+	iLen += formatex(szMenu[iLen], charsmax(szMenu) - iLen, "\r7. \wAmxModMenu^n");
+	formatex(szMenu[iLen], charsmax(szMenu) - iLen, "^n\r0. \w退出");
+	show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_4|MENU_KEY_5|MENU_KEY_6|MENU_KEY_7|MENU_KEY_0, szMenu, -1, "HnsMatchAd");
+	return PLUGIN_HANDLED;
+}
 
-	formatex(msgfun, charsmax(msgfun),"热身模式: \w[%s\w]", Match_fun ? "\yON":"\rOFF");
-	formatex(msgbp, charsmax(msgbp),"BP   模式: \w[%s\w]^n", Match_stats_bp ? "\yON":"\rOFF");
+public hnsm_armor_open(id)
+{
+	static bool:g_bArmReg;
+	if (!g_bArmReg)
+	{
+		register_menucmd(register_menuid("HnsArmor"), 1023, "ArmorCmd");
+		g_bArmReg = true;
+	}
+	new sz[256], iLen;
+	iLen = formatex(sz, charsmax(sz), "\yHNS护甲^n^n");
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r1. \wCT护甲: %s%d^n", Match_armor_CT ? "\y" : "\r", Match_armor_CT);
+	iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r2. \wT护甲: %s%d^n", Match_armor_T ? "\y" : "\r", Match_armor_T);
+	formatex(sz[iLen], charsmax(sz) - iLen, "^n\r0. \w返回");
+	show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_0, sz, -1, "HnsArmor");
+	return 1;
+}
 
-	menu_additem(menu, "开始比赛", "1");
-	menu_additem(menu, "停止比赛", "2");
-	menu_additem(menu, g_bPaused ? "继续比赛^n" : "暂停比赛^n", "3");
-	menu_additem(menu, "比赛设定", "4");
-	menu_additem(menu, "更换地图^n", "4");
-	menu_additem(menu, msgfun, "5");
-	menu_additem(menu, msgbp, "6");
-	menu_additem(menu, "AmxModMenu", "7");
+public ArmorCmd(id, key)
+{
+	if (!is_user_connected(id) || key == 9)
+		return PLUGIN_HANDLED;
+	if (key == 0)
+	{
+		Match_armor_CT += 10;
+		if (Match_armor_CT > 100)
+			Match_armor_CT = 0;
+		ColorChat(id, BLUE, "%s CT护甲: %d", prefix, Match_armor_CT);
+	}
+	else if (key == 1)
+	{
+		Match_armor_T += 10;
+		if (Match_armor_T > 100)
+			Match_armor_T = 0;
+		ColorChat(id, BLUE, "%s T护甲: %d", prefix, Match_armor_T);
+	}
+	hnsm_armor_open(id);
+	return PLUGIN_HANDLED;
+}
 
-	menu_display(id, menu, 0);
+public Match_AdCmd(id, key)
+{
+	if (!is_user_connected(id) || key == 9)
+		return PLUGIN_HANDLED;
+	if (!(get_user_flags(id) & ADMIN_LEVEL_A))
+		return PLUGIN_HANDLED;
+	switch (key)
+	{
+		case 0:
+		{
+			if (Match_stats)
+				CancelMix(id);
+			else
+				StartMatch(id);
+			Match_Menu(id);
+		}
+		case 1:
+		{
+			if (!Match_stats || !g_bPhaseLive)
+				ColorChat(id, BLUE, "%s 比赛还没正式开始.", prefix);
+			else
+				SetMatchPause(!g_bPaused);
+			Match_Menu(id);
+		}
+		case 2:
+		{
+			Match_fun = !Match_fun;
+			if (Match_fun)
+			{
+				ColorChat(0, BLUE, "%s ^3热身模式已开启, 存点读点 无敌 光波等功能已启用.", prefix);
+				SafeRestart();
+				server_cmd("sv_alltalk 1");
+				server_cmd("hns_timer 1");
+				server_cmd("hns_footsteps 0");
+			}
+			else
+			{
+				ColorChat(0, BLUE, "%s ^3热身模式已关闭.", prefix);
+				SafeRestart();
+				server_cmd("sv_alltalk 1");
+				set_cvar_num("hns_timer", g_Timer);
+				server_cmd("hns_footsteps 1");
+			}
+			Match_Menu(id);
+		}
+		case 3:
+			return Match_MenuHandler(id, 0, 6);
+		case 4:
+			Match_Cvars_Menu(id);
+		case 5:
+		{
+			if (callfunc_begin("hnsm_maps_open", "hnsm_tools.amxx") == 1)
+			{
+				callfunc_push_int(id);
+				callfunc_end();
+			}
+			else
+				ColorChat(id, BLUE, "%s 地图插件未加载.", prefix);
+		}
+		case 6:
+			client_cmd(id, "amxmodmenu");
+	}
 	return PLUGIN_HANDLED;
 }
 

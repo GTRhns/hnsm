@@ -1,6 +1,7 @@
 #include <amxmodx>
 #include <amxmisc>
 #include <reapi>
+#include <colorchat>
 #include <hnsm>
 
 /* ============================================================================
@@ -34,11 +35,32 @@ new g_iFreeze[MAX_MAPS];
 new g_iFlash[MAX_MAPS];
 new g_iSmoke[MAX_MAPS];
 new g_iCount;
+new g_iMapPage[33];
+new g_iPick[33];
+new g_iNom[33];
+new g_iVotes[MAX_MAPS];
+new g_iEdit[33];
+new Float:g_flEditRound[33];
+new g_iEditFreeze[33];
+new g_iEditFlash[33];
+new g_iEditSmoke[33];
+new bool:g_bMapReg;
 
 new Float:g_flDefRound[3] = {3.0, 2.5, 4.5};
 new g_iDefFreeze[3] = {5, 5, 30};
 new g_iDefFlash[3] = {1, 1, 2};
 new g_iDefSmoke[3] = {1, 1, 1};
+
+MapReg()
+{
+    if (g_bMapReg)
+        return;
+    register_menucmd(register_menuid("HnsMaps"), 1023, "MapsCmd");
+    register_menucmd(register_menuid("HnsMapPick"), 1023, "MapPickCmd");
+    register_menucmd(register_menuid("HnsMapSwitch"), 1023, "MapSwitchCmd");
+    register_menucmd(register_menuid("HnsMapAdmin"), 1023, "MapAdminCmd");
+    g_bMapReg = true;
+}
 
 public hnsm_maps_init()
 {
@@ -46,8 +68,369 @@ public hnsm_maps_init()
 
     register_clcmd("say /maps",      "Cmd_Maps");
     register_clcmd("say_team /maps", "Cmd_Maps");
+    MapReg();
 
     LoadList();
+}
+
+public hnsm_maps_open(id)
+{
+    MapReg();
+    g_iMapPage[id] = 0;
+    MapsHome(id);
+    return 1;
+}
+
+bool:MapStaff(id)
+{
+    return bool:(get_user_flags(id) & ADMIN_LEVEL_A);
+}
+
+MapsHome(id)
+{
+    new sz[384], iLen;
+    iLen = formatex(sz, charsmax(sz), "\yMaps^n^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r1. \w提名地图^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r2. \y切换地图^n");
+    if (MapStaff(id))
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r3. \r管理地图^n");
+    else
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\d3. 管理地图^n");
+    formatex(sz[iLen], charsmax(sz) - iLen, "^n\r0. \w返回");
+    show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_0, sz, -1, "HnsMaps");
+}
+
+public MapsCmd(id, key)
+{
+    if (!is_user_connected(id) || key == 9)
+        return PLUGIN_HANDLED;
+    if (key == 0)
+    {
+        g_iMapPage[id] = 1;
+        g_iPick[id] = 0;
+        MapList(id);
+    }
+    else if (key == 1)
+    {
+        if (!MapStaff(id))
+        {
+            ColorChat(id, BLUE, "^4[HNS]^1 你没有权限切换地图");
+            MapsHome(id);
+            return PLUGIN_HANDLED;
+        }
+        g_iMapPage[id] = 2;
+        g_iPick[id] = -1;
+        MapSwitch(id);
+    }
+    else if (key == 2)
+    {
+        if (!MapStaff(id))
+        {
+            ColorChat(id, BLUE, "^4[HNS]^1 你没有权限管理地图");
+            MapsHome(id);
+            return PLUGIN_HANDLED;
+        }
+        g_iMapPage[id] = 3;
+        MapAdmin(id);
+    }
+    return PLUGIN_HANDLED;
+}
+
+MapList(id)
+{
+    new page = g_iPick[id];
+    if (page < 0)
+        page = 0;
+    new pages = (g_iCount + 6) / 7;
+    if (pages < 1)
+        pages = 1;
+    if (page >= pages)
+        page = pages - 1;
+    g_iPick[id] = page;
+    new sz[512], iLen, iKeys = MENU_KEY_0;
+    iLen = formatex(sz, charsmax(sz), "\y提名地图 \d[%d/%d]^n^n", page + 1, pages);
+    new start = page * 7;
+    for (new n = 0; n < 7 && start + n < g_iCount; n++)
+    {
+        new i = start + n;
+        new col[4];
+        copy(col, charsmax(col), equali(g_szCat[i], "skill") ? "\y" : "\w");
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r%d. %s%s \d[%s]^n", n + 1, col, g_szMap[i], g_szCat[i]);
+        iKeys |= (1 << n);
+    }
+    if (pages > 1)
+    {
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "^n\r8. \w上一页^n\r9. \w下一页^n");
+        iKeys |= MENU_KEY_8|MENU_KEY_9;
+    }
+    formatex(sz[iLen], charsmax(sz) - iLen, "^n\r0. \w返回");
+    show_menu(id, iKeys, sz, -1, "HnsMapPick");
+}
+
+public MapPickCmd(id, key)
+{
+    if (!is_user_connected(id))
+        return PLUGIN_HANDLED;
+    if (key == 9)
+    {
+        MapsHome(id);
+        return PLUGIN_HANDLED;
+    }
+    new pages = (g_iCount + 6) / 7;
+    if (pages < 1)
+        pages = 1;
+    if (key == 7)
+    {
+        if (g_iPick[id] > 0)
+            g_iPick[id]--;
+        MapList(id);
+        return PLUGIN_HANDLED;
+    }
+    if (key == 8)
+    {
+        if (g_iPick[id] < pages - 1)
+            g_iPick[id]++;
+        MapList(id);
+        return PLUGIN_HANDLED;
+    }
+    new idx = g_iPick[id] * 7 + key;
+    if (idx < 0 || idx >= g_iCount)
+        return PLUGIN_HANDLED;
+    g_iNom[id] = idx + 1;
+    g_iVotes[idx]++;
+    ColorChat(0, BLUE, "^4[HNS]^1 %n 提名了 ^3%s", id, g_szMap[idx]);
+    MapsHome(id);
+    return PLUGIN_HANDLED;
+}
+
+MapSwitch(id)
+{
+    new sz[512], iLen, name[32];
+    if (g_iPick[id] >= 0 && g_iPick[id] < g_iCount)
+        copy(name, charsmax(name), g_szMap[g_iPick[id]]);
+    else
+        copy(name, charsmax(name), "未选择");
+    new idx = g_iPick[id];
+    new Float:fl = idx >= 0 ? g_flRound[idx] : g_flDefRound[0];
+    new freeze = idx >= 0 ? g_iFreeze[idx] : g_iDefFreeze[0];
+    new flash = idx >= 0 ? g_iFlash[idx] : g_iDefFlash[0];
+    new smoke = idx >= 0 ? g_iSmoke[idx] : g_iDefSmoke[0];
+    iLen = formatex(sz, charsmax(sz), "\y切换地图^n^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r1. \w选择地图: %s%s^n^n", idx >= 0 ? "\y" : "\d", name);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r2. \w回合时间: \y%.1f^n", fl);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r3. \w冻结时间: \y%d^n", freeze);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r4. \w闪光弹: %s%d^n", flash ? "\y" : "\r", flash);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r5. \w烟雾弹: %s%d^n^n", smoke ? "\y" : "\r", smoke);
+    if (idx >= 0 && hnsm_get_state() == HS_IDLE)
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r6. \r确认切换^n");
+    else
+        iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\d6. 确认切换^n");
+    formatex(sz[iLen], charsmax(sz) - iLen, "^n\r0. \w返回");
+    show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_4|MENU_KEY_5|MENU_KEY_6|MENU_KEY_0, sz, -1, "HnsMapSwitch");
+}
+
+public MapSwitchCmd(id, key)
+{
+    if (!is_user_connected(id) || !MapStaff(id))
+        return PLUGIN_HANDLED;
+    if (key == 9)
+    {
+        MapsHome(id);
+        return PLUGIN_HANDLED;
+    }
+    if (key == 0)
+    {
+        g_iMapPage[id] = 4;
+        g_iEdit[id] = 0;
+        MapList(id);
+        return PLUGIN_HANDLED;
+    }
+    new idx = g_iPick[id];
+    if (idx < 0 || idx >= g_iCount)
+    {
+        MapSwitch(id);
+        return PLUGIN_HANDLED;
+    }
+    if (key == 1)
+    {
+        g_flRound[idx] += 0.5;
+        if (g_flRound[idx] > 7.0)
+            g_flRound[idx] = 1.5;
+        ColorChat(id, BLUE, "^4[HNS]^1 回合时间: %.1f", g_flRound[idx]);
+    }
+    else if (key == 2)
+    {
+        g_iFreeze[idx] += 5;
+        if (g_iFreeze[idx] > 30)
+            g_iFreeze[idx] = 5;
+        ColorChat(id, BLUE, "^4[HNS]^1 冻结时间: %d", g_iFreeze[idx]);
+    }
+    else if (key == 3)
+    {
+        g_iFlash[idx]++;
+        if (g_iFlash[idx] > 4)
+            g_iFlash[idx] = 0;
+        ColorChat(id, BLUE, "^4[HNS]^1 闪光弹: %d", g_iFlash[idx]);
+    }
+    else if (key == 4)
+    {
+        g_iSmoke[idx]++;
+        if (g_iSmoke[idx] > 5)
+            g_iSmoke[idx] = 0;
+        ColorChat(id, BLUE, "^4[HNS]^1 烟雾弹: %d", g_iSmoke[idx]);
+    }
+    else if (key == 5)
+    {
+        if (hnsm_get_state() != HS_IDLE)
+        {
+            ColorChat(id, BLUE, "^4[HNS]^1 比赛中不能换图");
+            MapSwitch(id);
+            return PLUGIN_HANDLED;
+        }
+        ColorChat(0, BLUE, "^4[HNS]^1 即将换到 ^3%s^1  回合 %.1f  冻结 %d  闪 %d  烟 %d", g_szMap[idx], g_flRound[idx], g_iFreeze[idx], g_iFlash[idx], g_iSmoke[idx]);
+        new data[1];
+        data[0] = idx;
+        set_task(3.0, "Task_ChangeMap", TASK_CHANGE, data, sizeof data);
+        return PLUGIN_HANDLED;
+    }
+    MapSwitch(id);
+    return PLUGIN_HANDLED;
+}
+
+MapAdmin(id)
+{
+    new map[32], idx = -1;
+    get_mapname(map, charsmax(map));
+    for (new i = 0; i < g_iCount; i++)
+    {
+        if (equali(g_szMap[i], map))
+        {
+            idx = i;
+            break;
+        }
+    }
+    g_iEdit[id] = idx;
+    new Float:fl = idx >= 0 ? g_flRound[idx] : get_cvar_float("hnsm_roundtime");
+    new freeze = idx >= 0 ? g_iFreeze[idx] : get_cvar_num("hns_timer");
+    new flash = idx >= 0 ? g_iFlash[idx] : get_cvar_num("hns_hiders_flashbangs");
+    new smoke = idx >= 0 ? g_iSmoke[idx] : get_cvar_num("hns_hiders_smokegrenade");
+    new cat[16];
+    if (idx >= 0)
+        copy(cat, charsmax(cat), g_szCat[idx]);
+    else
+        copy(cat, charsmax(cat), "无");
+    new sz[512], iLen;
+    iLen = formatex(sz, charsmax(sz), "\yMaps后台管理^n^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r1. \y地图: %s^n", map);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r2. \y当前配置: %s^n^n", cat);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r3. \w地图时间: \y%.1f^n", fl);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r4. \w烟雾弹: %s%d^n", smoke ? "\y" : "\r", smoke);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r5. \w闪光弹: %s%d^n^n", flash ? "\y" : "\r", flash);
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r6. \w后台INI配置^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r7. \wHNS护甲配置^n");
+    iLen += formatex(sz[iLen], charsmax(sz) - iLen, "\r8. \r写入INI固定配置^n");
+    formatex(sz[iLen], charsmax(sz) - iLen, "^n\r0. \w返回");
+    show_menu(id, MENU_KEY_1|MENU_KEY_2|MENU_KEY_3|MENU_KEY_4|MENU_KEY_5|MENU_KEY_6|MENU_KEY_7|MENU_KEY_8|MENU_KEY_0, sz, -1, "HnsMapAdmin");
+}
+
+public MapAdminCmd(id, key)
+{
+    if (!is_user_connected(id) || !MapStaff(id))
+        return PLUGIN_HANDLED;
+    if (key == 9)
+    {
+        MapsHome(id);
+        return PLUGIN_HANDLED;
+    }
+    new idx = g_iEdit[id];
+    if (key == 1 && idx >= 0)
+    {
+        if (equali(g_szCat[idx], "default"))
+            copy(g_szCat[idx], charsmax(g_szCat[]), "skill");
+        else if (equali(g_szCat[idx], "skill"))
+            copy(g_szCat[idx], charsmax(g_szCat[]), "boost");
+        else
+            copy(g_szCat[idx], charsmax(g_szCat[]), "default");
+        ColorChat(id, BLUE, "^4[HNS]^1 当前配置: %s", g_szCat[idx]);
+    }
+    else if (key == 2 && idx >= 0)
+    {
+        g_flRound[idx] += 0.5;
+        if (g_flRound[idx] > 7.0)
+            g_flRound[idx] = 1.5;
+        ColorChat(id, BLUE, "^4[HNS]^1 地图时间: %.1f", g_flRound[idx]);
+    }
+    else if (key == 3 && idx >= 0)
+    {
+        g_iSmoke[idx]++;
+        if (g_iSmoke[idx] > 5)
+            g_iSmoke[idx] = 0;
+        ColorChat(id, BLUE, "^4[HNS]^1 烟雾弹: %d", g_iSmoke[idx]);
+    }
+    else if (key == 4 && idx >= 0)
+    {
+        g_iFlash[idx]++;
+        if (g_iFlash[idx] > 4)
+            g_iFlash[idx] = 0;
+        ColorChat(id, BLUE, "^4[HNS]^1 闪光弹: %d", g_iFlash[idx]);
+    }
+    else if (key == 5)
+    {
+        g_iMapPage[id] = 5;
+        g_iEdit[id] = 0;
+        MapList(id);
+        return PLUGIN_HANDLED;
+    }
+    else if (key == 6)
+    {
+        if (callfunc_begin("hnsm_armor_open", "hnsm_match.amxx") == 1)
+        {
+            callfunc_push_int(id);
+            callfunc_end();
+        }
+        return PLUGIN_HANDLED;
+    }
+    else if (key == 7)
+    {
+        MapSave();
+        ColorChat(id, BLUE, "^4[HNS]^1 已写入 maps.ini");
+    }
+    MapAdmin(id);
+    return PLUGIN_HANDLED;
+}
+
+MapSave()
+{
+    new path[128];
+    get_localinfo("amxx_configsdir", path, charsmax(path));
+    format(path, charsmax(path), "%s/hnsm/maps.ini", path);
+    new f = fopen(path, "wt");
+    if (!f)
+        return;
+    fprintf(f, "; map roundtime freezetime flash smoke^n");
+    new wrote[3];
+    for (new sec = 0; sec < 3; sec++)
+    {
+        new name[16];
+        if (sec == 1)
+            copy(name, charsmax(name), "skill");
+        else if (sec == 2)
+            copy(name, charsmax(name), "boost");
+        else
+            copy(name, charsmax(name), "default");
+        fprintf(f, "^n[%s]^n", name);
+        for (new i = 0; i < g_iCount; i++)
+        {
+            if (!equali(g_szCat[i], name))
+                continue;
+            if (g_flRound[i] == g_flDefRound[sec] && g_iFreeze[i] == g_iDefFreeze[sec] && g_iFlash[i] == g_iDefFlash[sec] && g_iSmoke[i] == g_iDefSmoke[sec])
+                fprintf(f, "%s^n", g_szMap[i]);
+            else
+                fprintf(f, "%s %.1f %d %d %d^n", g_szMap[i], g_flRound[i], g_iFreeze[i], g_iFlash[i], g_iSmoke[i]);
+            wrote[sec]++;
+        }
+    }
+    fclose(f);
 }
 
 LoadList()

@@ -1585,12 +1585,15 @@ CancelMix(id, bool:silent = false)
 	g_bMixClosed = true;
 	new old = g_bPhaseLive ? HS_LIVE : HS_WAIT;
 	Match_stats = false;
+	Match_fun = true;
 	Match_stats_bp = false;
 	g_bPaused = false;
 	ClearPauseHold();
 	g_bPhaseLive = false;
 	gCountCTScore = 0;
 	gCountTScore = 0;
+	server_cmd("hns_timer 1");
+	server_cmd("hns_footsteps 0");
 	new ret;
 	if (g_fwdMatchEnd)
 		ExecuteForward(g_fwdMatchEnd, ret, HT_NONE, false);
@@ -1624,10 +1627,13 @@ CloseMix()
 	else if (need > 0 && gCountTScore >= need)
 		winner = RosterOnSide(HSIDE_T);
 	Match_stats = false;
+	Match_fun = true;
 	Match_stats_bp = false;
 	g_bPaused = false;
 	ClearPauseHold();
 	g_bPhaseLive = false;
+	server_cmd("hns_timer 1");
+	server_cmd("hns_footsteps 0");
 	new ret;
 	if (g_fwdMatchEnd)
 		ExecuteForward(g_fwdMatchEnd, ret, winner, false);
