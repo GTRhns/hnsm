@@ -29,7 +29,16 @@
 
 new g_szMap[MAX_MAPS][32];
 new g_szCat[MAX_MAPS][24];
+new Float:g_flRound[MAX_MAPS];
+new g_iFreeze[MAX_MAPS];
+new g_iFlash[MAX_MAPS];
+new g_iSmoke[MAX_MAPS];
 new g_iCount;
+
+new Float:g_flDefRound[3] = {3.0, 2.5, 4.5};
+new g_iDefFreeze[3] = {5, 5, 30};
+new g_iDefFlash[3] = {1, 1, 2};
+new g_iDefSmoke[3] = {1, 1, 1};
 
 public hnsm_maps_init()
 {
@@ -44,7 +53,7 @@ public hnsm_maps_init()
 LoadList()
 {
     g_iCount = 0;
-    new path[128], line[96];
+    new g_iSection, path[128], line[96];
     get_localinfo("amxx_configsdir", path, charsmax(path));
     format(path, charsmax(path), "%s/hnsm/maps.ini", path);
 
@@ -59,11 +68,69 @@ LoadList()
         if (line[0] == EOS || line[0] == ';' || line[0] == '/' || line[0] == '#')
             continue;
 
-        g_szCat[g_iCount][0] = EOS;
-        parse(line, g_szMap[g_iCount], charsmax(g_szMap[]), g_szCat[g_iCount], charsmax(g_szCat[]));
+        if (line[0] == '[')
+        {
+            new end = contain(line, "]");
+            if (end > 1)
+                line[end] = EOS;
+            if (equali(line, "[skill"))
+                g_iSection = 1;
+            else if (equali(line, "[boost"))
+                g_iSection = 2;
+            else
+                g_iSection = 0;
+            continue;
+        }
+
+        new map[32], sRound[8], sFreeze[8], sFlash[8], sSmoke[8];
+        parse(line, map, charsmax(map), sRound, charsmax(sRound), sFreeze, charsmax(sFreeze), sFlash, charsmax(sFlash), sSmoke, charsmax(sSmoke));
+        if (!map[0] || map[0] == '[')
+            continue;
+
+        copy(g_szMap[g_iCount], charsmax(g_szMap[]), map);
+        if (g_iSection == 1)
+            copy(g_szCat[g_iCount], charsmax(g_szCat[]), "skill");
+        else if (g_iSection == 2)
+            copy(g_szCat[g_iCount], charsmax(g_szCat[]), "boost");
+        else
+            copy(g_szCat[g_iCount], charsmax(g_szCat[]), "default");
+
+        g_flRound[g_iCount] = sRound[0] ? str_to_float(sRound) : g_flDefRound[g_iSection];
+        g_iFreeze[g_iCount] = sFreeze[0] ? str_to_num(sFreeze) : g_iDefFreeze[g_iSection];
+        g_iFlash[g_iCount] = sFlash[0] ? str_to_num(sFlash) : g_iDefFlash[g_iSection];
+        g_iSmoke[g_iCount] = sSmoke[0] ? str_to_num(sSmoke) : g_iDefSmoke[g_iSection];
         g_iCount++;
     }
     fclose(fp);
+    ApplyMapRules();
+}
+
+ApplyMapRules()
+{
+    new map[32], found = -1;
+    get_mapname(map, charsmax(map));
+    for (new i = 0; i < g_iCount; i++)
+    {
+        if (equali(g_szMap[i], map))
+        {
+            found = i;
+            break;
+        }
+    }
+
+    new Float:flRound = g_flDefRound[0];
+    new freeze = g_iDefFreeze[0], flash = g_iDefFlash[0], smoke = g_iDefSmoke[0];
+    if (found >= 0)
+    {
+        flRound = g_flRound[found];
+        freeze = g_iFreeze[found];
+        flash = g_iFlash[found];
+        smoke = g_iSmoke[found];
+    }
+    set_cvar_float("hnsm_roundtime", flRound);
+    set_cvar_num("hns_timer", freeze);
+    set_cvar_num("hns_hiders_flashbangs", flash);
+    set_cvar_num("hns_hiders_smokegrenade", smoke);
 }
 
 // ============================================================ /maps
@@ -151,6 +218,7 @@ public Task_MapCfg()
     new map[32], path[160];
     get_mapname(map, charsmax(map));
     get_localinfo("amxx_configsdir", path, charsmax(path));
+    ApplyMapRules();
     format(path, charsmax(path), "%s/hnsm/maps/%s.cfg", path, map);
 
     if (!file_exists(path))
